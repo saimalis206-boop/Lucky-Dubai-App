@@ -1,4 +1,3 @@
-
 name: Build Lucky Dubai APK
 
 on:
@@ -24,35 +23,17 @@ jobs:
           java-version: '17'
 
       - name: Extract Android Project
-        shell: bash
         run: |
-          ZIP_FILE=$(find . -type f \
-            -name "LuckyDubai-Android-Project.zip" \
-            -print -quit)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found"
-            exit 1
-          fi
-
+          ls -lah
+          test -f LuckyDubai-Android-Project.zip
           mkdir -p android-project
-          unzip -q "$ZIP_FILE" -d android-project
-
-          PROJECT_DIR="android-project/app_project"
-
-          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && \
-             [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
-            echo "Gradle settings not found in app_project"
-            find android-project -name "settings.gradle*" -print
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          unzip -q LuckyDubai-Android-Project.zip -d android-project
+          test -f android-project/app_project/settings.gradle.kts
+          echo "PROJECT_DIR=android-project/app_project" >> "$GITHUB_ENV"
 
       - name: Prepare env and debug keystore
         run: |
           cd "$PROJECT_DIR"
-
           [ -f .env.example ] || touch .env.example
           [ -f .env ] || touch .env
 
