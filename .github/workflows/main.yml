@@ -13,11 +13,43 @@ jobs:
   build:
     name: Build Lucky Dubai APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
+
+      - name: Extract Lucky Dubai ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE="$(find . -type f -iname '*.zip' \
+            -not -path './.git/*' | head -n 1)"
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found."
+            exit 1
+          fi
+
+          mkdir -p /tmp/lucky-project
+          unzip -q "$ZIP_FILE" -d /tmp/lucky-project
+
+          GRADLEW_FILE="$(find /tmp/lucky-project \
+            -type f -name gradlew -print -quit)"
+
+          if [ -z "$GRADLEW_FILE" ]; then
+            echo "ERROR: gradlew not found inside ZIP."
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$GRADLEW_FILE")"
+
+          cp -a "$PROJECT_DIR"/. "$GITHUB_WORKSPACE"/
+
+          chmod +x gradlew
+          test -f app/build.gradle.kts
+          test -f settings.gradle.kts
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -28,19 +60,14 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install required SDK packages
+      - name: Install Android SDK packages
         run: |
-          sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+          sdkmanager --install \
+            "platforms;android-36.1" \
+            "build-tools;36.0.0"
 
-      - name: Prepare project
+      - name: Prepare debug keystore
         run: |
-          set -e
-          chmod +x gradlew
-
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
-          fi
-
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
