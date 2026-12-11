@@ -3,53 +3,19 @@ name: Build Lucky Dubai APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Build Lucky Dubai APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
 
     steps:
-      - name: Checkout project
+      - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Extract Lucky Dubai ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          ZIP_FILE="$(find . -type f -iname '*.zip' \
-            -not -path './.git/*' | head -n 1)"
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found."
-            exit 1
-          fi
-
-          mkdir -p /tmp/lucky-project
-          unzip -q "$ZIP_FILE" -d /tmp/lucky-project
-
-          GRADLEW_FILE="$(find /tmp/lucky-project \
-            -type f -name gradlew -print -quit)"
-
-          if [ -z "$GRADLEW_FILE" ]; then
-            echo "ERROR: gradlew not found inside ZIP."
-            exit 1
-          fi
-
-          PROJECT_DIR="$(dirname "$GRADLEW_FILE")"
-
-          cp -a "$PROJECT_DIR"/. "$GITHUB_WORKSPACE"/
-
-          chmod +x gradlew
-          test -f app/build.gradle.kts
-          test -f settings.gradle.kts
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -57,39 +23,37 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK packages
+      - name: Prepare env and debug keystore
         run: |
-          sdkmanager --install \
-            "platforms;android-36.1" \
-            "build-tools;36.0.0"
+          [ -f .env.example ] || touch .env.example
+          [ -f .env ] || touch .env
 
-      - name: Prepare debug keystore
-        run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Verify APK
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload APK directly to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: Lucky-Dubai-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
+          tag_name: lucky-dubai-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Lucky Dubai APK ${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
