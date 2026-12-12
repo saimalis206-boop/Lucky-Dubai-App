@@ -31,42 +31,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK tools
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          accept-android-sdk-licenses: false
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
           packages: ''
 
-      - name: Accept Android SDK licenses
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
-            echo "ERROR: Android SDK directory was not found."
-            exit 1
-          fi
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [[ -z "$SDKMANAGER" ]]; then
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n 1)"
-          fi
-          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
-            echo "ERROR: sdkmanager was not found or is not executable."
-            exit 1
-          fi
-          echo "Using sdkmanager: $SDKMANAGER"
-          set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
-
-      - name: Install Android SDK packages required by project
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          SDKMANAGER="$(command -v sdkmanager)"
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+          sdkmanager --list
+          sdkmanager --install \
             'platform-tools' \
-            'platforms;android-36-ext1' \
+            'platforms;android-36' \
             'build-tools;36.0.0'
 
       - name: Find and extract original Lucky Dubai project ZIP
@@ -75,8 +54,7 @@ jobs:
           set -euo pipefail
           ZIP_FILE="$(find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -print | sort | head -n 1)"
           if [[ -z "$ZIP_FILE" ]]; then
-            echo "ERROR: No ZIP file found in the repository root."
-            echo "Upload the original Lucky Dubai ZIP to the repository root."
+            echo 'ERROR: No project ZIP found in the repository root.'
             exit 1
           fi
           echo "Using project ZIP: $(basename "$ZIP_FILE")"
@@ -87,16 +65,16 @@ jobs:
           unzip -oq "$ZIP_FILE" -d "$EXTRACT_DIR"
           SETTINGS_FILE="$(find "$EXTRACT_DIR" -type f \( -name settings.gradle.kts -o -name settings.gradle \) ! -path '*/.gradle/*' -print -quit)"
           if [[ -z "$SETTINGS_FILE" ]]; then
-            echo "ERROR: settings.gradle(.kts) was not found inside the ZIP."
+            echo 'ERROR: settings.gradle(.kts) was not found inside the ZIP.'
             exit 1
           fi
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           if [[ ! -f "$PROJECT_DIR/gradlew" ]]; then
-            echo "ERROR: gradlew is missing beside the Gradle settings file."
+            echo 'ERROR: gradlew is missing beside the settings file.'
             exit 1
           fi
           if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" && ! -f "$PROJECT_DIR/app/build.gradle" ]]; then
-            echo "ERROR: app/build.gradle(.kts) was not found."
+            echo 'ERROR: app Gradle file was not found.'
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
