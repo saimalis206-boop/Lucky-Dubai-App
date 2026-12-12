@@ -54,7 +54,7 @@ jobs:
             -not -path './.git/*' -print -quit)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Android Gradle project not found."
+            echo "ERROR: Gradle project not found"
             exit 1
           fi
 
@@ -62,39 +62,50 @@ jobs:
           PROJECT_DIR=$(cd "$PROJECT_DIR" && pwd)
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project found: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Fix Project Debug Keystore
+        run: |
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            if [ -f "$GITHUB_WORKSPACE/debug.keystore" ]; then
+              cp "$GITHUB_WORKSPACE/debug.keystore" \
+                "$PROJECT_DIR/debug.keystore"
+            else
+              keytool -genkeypair -v \
+                -keystore "$PROJECT_DIR/debug.keystore" \
+                -storepass android -alias androiddebugkey \
+                -keypass android -keyalg RSA -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+          echo "Project keystore verified:"
+          ls -l "$PROJECT_DIR/debug.keystore"
 
       - name: Check Firebase and Google Configuration
         run: |
           cd "$PROJECT_DIR"
-
-          echo "Checking Firebase configuration..."
 
           if [ -f app/google-services.json ]; then
             echo "Firebase JSON FOUND"
             python3 -c '
           import json
           d=json.load(open("app/google-services.json"))
-          print("Project configured:", bool(d.get("project_info")))
+          print("Firebase project:", bool(d.get("project_info")))
           for c in d.get("client", []):
               a=c.get("client_info", {}).get("android_client_info", {})
               print("Package:", a.get("package_name", "MISSING"))
               print("OAuth clients:", len(c.get("oauth_client", [])))
           '
           else
-            echo "WARNING: app/google-services.json missing"
+            echo "WARNING: Firebase JSON missing"
           fi
 
           echo "Checking Google Sign-In dependencies..."
           grep -R -n -E \
             'play-services-auth|googleid|firebase-auth|google-services' \
-            app/build.gradle* build.gradle* settings.gradle* \
-            2>/dev/null || true
-
-          echo "Checking Android manifest permissions..."
-          grep -n -E 'INTERNET|uses-permission' \
-            app/src/main/AndroidManifest.xml || true
+            app/build.gradle* build.gradle* 2>/dev/null || true
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v6
