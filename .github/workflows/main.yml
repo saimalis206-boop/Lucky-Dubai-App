@@ -42,7 +42,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --list
           sdkmanager --install \
             'platform-tools' \
             'platforms;android-36' \
@@ -79,6 +78,26 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project directory: $PROJECT_DIR"
+
+      - name: Generate required debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          if [[ ! -f debug.keystore ]]; then
+            keytool -genkeypair \
+              -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          test -s debug.keystore
+          echo "Debug keystore is ready at: $PROJECT_DIR/debug.keystore"
 
       - name: Build debug APK
         shell: bash
