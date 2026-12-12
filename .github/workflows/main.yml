@@ -23,6 +23,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+  
       - name: Extract Android Project
         shell: bash
         run: |
@@ -30,11 +31,32 @@ jobs:
 
           if [ -n "$ZIP_FILE" ]; then
             echo "Found project ZIP: $ZIP_FILE"
+            rm -rf android-project
             mkdir -p android-project
-            unzip -q "$ZIP_FILE" -d android-project
+            unzip -oq "$ZIP_FILE" -d android-project
             SEARCH_ROOT="android-project"
           else
             echo "No ZIP found. Checking uploaded project files directly."
+            SEARCH_ROOT="."
+          fi
+
+          SETTINGS_FILE="$(find "$SEARCH_ROOT" -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) ! -path '*/.gradle/*' ! -path '*/build/*' -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "Gradle settings file not found"
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "Android app Gradle file not found"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project found at: $PROJECT_DIR"
+          echo "No ZIP found. Checking uploaded project files directly."
             SEARCH_ROOT="."
           fi
 
