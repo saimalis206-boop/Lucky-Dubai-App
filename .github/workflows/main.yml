@@ -1,28 +1,17 @@
+
 name: Build Lucky Dubai APK
 
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - '*.zip'
-      - '**/*.zip'
-      - '.github/workflows/main.yml'
-
-permissions:
-  contents: read
-
-concurrency:
-  group: lucky-dubai-android-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
-    name: Android setup and APK build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
 
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -31,87 +20,78 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: ''
-
-      - name: Install Android SDK packages
-        shell: bash
+      - name: Prepare environment
         run: |
-          set -euo pipefail
-          sdkmanager --install \
-            'platform-tools' \
-            'platforms;android-36' \
-            'build-tools;36.0.0'
+          [ -f .env.example ] || touch .env.example
+          [ -f .env ] || touch .env
 
-      - name: Find and extract original Lucky Dubai project ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZIP_FILE="$(find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -print | sort | head -n 1)"
-          if [[ -z "$ZIP_FILE" ]]; then
-            echo 'ERROR: No project ZIP found in the repository root.'
-            exit 1
-          fi
-          echo "Using project ZIP: $(basename "$ZIP_FILE")"
-          unzip -t "$ZIP_FILE"
-          EXTRACT_DIR="$RUNNER_TEMP/lucky-dubai-project"
-          rm -rf "$EXTRACT_DIR"
-          mkdir -p "$EXTRACT_DIR"
-          unzip -oq "$ZIP_FILE" -d "$EXTRACT_DIR"
-          SETTINGS_FILE="$(find "$EXTRACT_DIR" -type f \( -name settings.gradle.kts -o -name settings.gradle \) ! -path '*/.gradle/*' -print -quit)"
-          if [[ -z "$SETTINGS_FILE" ]]; then
-            echo 'ERROR: settings.gradle(.kts) was not found inside the ZIP.'
-            exit 1
-          fi
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          if [[ ! -f "$PROJECT_DIR/gradlew" ]]; then
-            echo 'ERROR: gradlew is missing beside the settings file.'
-            exit 1
-          fi
-          if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" && ! -f "$PROJECT_DIR/app/build.gradle" ]]; then
-            echo 'ERROR: app Gradle file was not found.'
-            exit 1
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project directory: $PROJECT_DIR"
-
-      - name: Generate required debug keystore
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          if [[ ! -f debug.keystore ]]; then
-            keytool -genkeypair \
-              -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          test -s debug.keystore
-          echo "Debug keystore is ready at: $PROJECT_DIR/debug.keystore"
 
-      - name: Build debug APK
-        shell: bash
+      - name: Check Firebase and Google configuration
         run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          chmod +x ./gradlew
-          java -version
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          echo "Checking Android project files..."
 
-      - name: Upload debug APK
+          for f in \
+            app/google-services.json \
+            app/src/main/AndroidManifest.xml \
+            app/build.gradle.kts
+          do
+            if [ -f "$f" ]; then
+              echo "FOUND: $f"
+            else
+              echo "WARNING: Missing $f"
+            fi
+          done
+
+          if [ -f app/google-services.json ]; then
+            python3 -c '
+          import json
+          p = "app/google-services.json"
+          d = json.load(open(p))
+          print("Firebase project:", bool(d.get("project_info")))
+          clients = d.get("client", [])
+          print("Android clients:", len(clients))
+          for c in clients:
+              a = c.get("client_info", {}).get("android_client_info", {})
+              print("Package configured:", bool(a.get("package_name")))
+              print("OAuth clients:", len(c.get("oauth_client", [])))
+          '
+          else
+            echo "Firebase configuration not found."
+          fi
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Check Android signing configuration
+        run: |
+          gradle :app:signingReport --no-daemon || \
+          echo "WARNING: Signing report could not be generated."
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Verify APK
+        run: |
+          if [ -s app/build/outputs/apk/debug/app-debug.apk ]; then
+            echo "APK BUILD SUCCESSFUL"
+            ls -lh app/build/outputs/apk/debug/*.apk
+          else
+            echo "APK NOT FOUND"
+            exit 1
+          fi
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: lucky-dubai-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          name: Lucky-Dubai-APK
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
